@@ -25,7 +25,9 @@ cloud: openstack                    # clouds.yaml entry to authenticate with. Gi
                                     #   only one read. Unset: $OS_CLIENT_CONFIG_FILE, then
                                     #   ./clouds.yaml, ~/.config/openstack/clouds.yaml and
                                     #   /etc/openstack/clouds.yaml.
-region: eu-east-1
+region: eu-east-1                   # this hub's own region key: lowercase letters, digits and dashes.
+                                    #   Not the cloud's region name, which comes from the clouds.yaml
+                                    #   `region_name`; a cloud whose region is RegionOne takes a key like regionone.
 
 # --- network model: two independent axes -------------------------------------
 
@@ -36,6 +38,10 @@ exposure: octavia                   # octavia  = an Octavia LB fronts the contro
                                     #             ingress (private+octavia is the portable pair).
                                     # metallb  = MetalLB owns a public VIP (needs attach: public).
                                     # private + metallb is refused.
+# loadBalancerFlavor: lb1.medium    # (optional) the Octavia flavor, by name or id, the hub's own
+                                    # balancers and every platform cluster pool naming none are
+                                    # built on. A pool names its own in spec.externalAccess.flavor.
+                                    # A balancer keeps its flavor until it is replaced.
 
 externalNetwork: public             # the uplink network, by name or id.
 subnetCIDR: 10.44.0.0/24            # (default 10.44.0.0/24) the hub's own subnet under

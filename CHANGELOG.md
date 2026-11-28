@@ -3,3 +3,103 @@
 What changed for operators in each Coral release, newest first. Each section is
 the release notes of the Coral release of the same version, added here when its
 `coralctl` is published.
+
+## [0.9.18] - 2026-11-28
+
+`coralctl` is public. Operators install it from [osie/coral-paas](https://github.com/osie/coral-paas) on Linux and macOS, with its install script, Homebrew, or a `.deb` or `.rpm` package, and every download can be checked against a signature. A new connection through a database's public door now stays open for 10 minutes when quiet by default, instead of about 50 seconds, and a tenant can set the limit, a serving database no longer reads as failed when a call goes unanswered for a moment, a database whose allowlist names an address with a network's prefix length now gets its door, and a hub no longer reads Degraded when a download site is slow for a few minutes.
+
+### What's new
+
+- **`coralctl` is published at osie/coral-paas**, for Linux and macOS on amd64 and arm64:
+  - `curl -sSfL https://github.com/osie/coral-paas/releases/latest/download/install.sh | sh` checks the download against `SHA256SUMS`, and `SHA256SUMS` against its signature when `cosign` is installed;
+  - `brew tap osie/coral-paas https://github.com/osie/coral-paas`, then `brew install osie/coral-paas/coralctl`;
+  - a `.deb` and an `.rpm` for Linux amd64 and arm64.
+  - Each release is installed all of these ways, on every platform, by the workflow that publishes it.
+- **`coralctl version --check`** unpacks the `k0sctl` and `helm` the CLI carries and runs them, so a binary that cannot run on a machine says so before a hub depends on it.
+- **`THIRD_PARTY_NOTICES.txt`** comes with every release: the licenses of the open-source software inside `coralctl`.
+- **`externalAccess.connectionLimit`** on a platform cluster caps the connections each listener on its pool accepts, and with them how much memory each haproxy process on the pool's balancers takes. Unset, nothing changes and nothing is written. See [load-balancers.md](../load-balancers.md#memory-a-reload-keeps-the-old-process).
+- **Octavia flavors.** `loadBalancerFlavor` in `hub.yaml` names the flavor the hub's own balancers and every pool are built on, and `spec.externalAccess.flavor` names a pool's own. `coralctl hub create` resolves each and refuses one the project cannot build on. A balancer keeps its flavor until `coralctl hub balancer replace` or `coralctl cluster balancer replace` rebuilds it, and the plan says which flavor it moves to. See [load-balancers.md](../load-balancers.md#flavors).
+
+### Fixes
+
+- **A quiet connection through a balancer is no longer cut at about 50 seconds.**
+  - Before, a quiet connection through a database's public door was cut after about 50 seconds, and TCP keepalives did not prevent it, because the balancer's idle timer watches data. A client's pooled connections died between queries.
+  - A door now keeps a quiet connection for 10 minutes by default. `access.idleTimeoutSeconds` sets it per database, from 60 to 6000 seconds. Measured through a door after the upgrade: a session quiet for 300 seconds answered, and one quiet for 660 seconds was cut at about 600.
+  - A client that holds a connection quiet for longer, or runs a query that sends nothing for longer, is still cut, so a pool should recycle connections under the limit, or send a periodic query. Keepalives still do not help.
+  - Tenant clusters' node listeners, the hub's control-plane listeners and hosted control planes' listeners now keep a quiet connection for an hour, which covers the streams behind `kubectl logs`, `exec` and admission webhooks that were being cut the same way.
+  - A connection already open keeps the old limit until it reconnects.
+- **An allowlist entry is kept as the network it names.**
+  - Before, an order whose allowlist read `203.0.113.77/24` was accepted, but Kubernetes refused the database's Service, so the order waited in `Provisioning` with no door, and the door alert blamed the cloud.
+  - `access.allowedCIDRs` and `access.privateEndpoint.allowedCIDRs` are now stored and answered as the network: `203.0.113.0/24`. An IPv4 range written as IPv6 becomes its IPv4 form, and two entries naming one network are kept once.
+  - A bare address with no prefix length is still refused. The private endpoint's allowlist is now checked when the order is taken too.
+  - A database stored before this release with such an entry gets its door without being edited.
+- **The download hosts are checked before an install, not every 15 seconds.**
+  - The hub checked every download host on every pass, forever. A host that was slow for a few minutes, which some chart hosts are at the top of each hour, made the hub read `Degraded` and paused its bootstrap steps, on a hub that had been converged for weeks. It also sent tens of thousands of requests a day to other people's servers.
+  - Now a first install, a new release and a restarted controller each wait for every host, as before, and nothing is sent after that. `EgressReady` holds what that check found.
+  - A failed check now logs the hosts and the error once, and the recovery once.
+  - `status.baseline.appliedAt` no longer moves after a failed pass.
+- **A private endpoint no longer reads as failed when nobody answered.**
+  - Before, one refused connection from the hub's own API during a controller restart, or one cloud read that timed out, turned a serving database `Degraded` with `PrivateEndpointUnavailable`, a terminal reason that blames the cloud.
+  - Now a failed call that got no answer (a refused connection, a timeout, a 5xx or a 429) reads `AccessResolved=False` with the new `PrivateEndpointRetrying`, published `terminal: false`. The endpoint serves as built, `Ready` holds, the phase does not move, and the pass tries again within a minute.
+  - A failure the cloud or the order refused still reads `PrivateEndpointUnavailable`.
+  - The new alert `CoralPrivateEndpointRetrying` warns an operator when it lasts 15 minutes.
+- **`TenantProjectUnreachable` no longer turns a serving database `Degraded`.** It holds the phase, as `PrivateEndpointRetrying` does, and the same alert covers it.
+- **One member between restarts no longer reads as an address nobody serves.**
+  - A database that was serving is read twice, a minute apart, before it reads `EndpointNotServed`. Between the two it reads `EndpointsServing=Unknown` and the phase does not move. A real fault therefore shows about a minute later.
+  - A published Service that is missing is still reported on the first read.
+- **The hub's manager no longer reads its Keystone client unguarded while it starts.** Since 0.9.16 the reader of disabled projects resolves that client at the same moment, from its own goroutine. No effect was seen on a running hub; the race detector found it in a test.
+- **A Designate call that never answers no longer stalls DNS publishing.**
+  - Before, the Designate client had no timeout and ignored the cloud's CA bundle. One call left on a dead connection held a hub's bootstrap for 16 minutes, and the hub read `Degraded` all that time. The same publisher serves every database, private endpoint and tenant cluster, and tenant clusters are reconciled by one worker, so one stuck call stalled all of them.
+  - Designate now uses the same client as every other OpenStack call: the cloud's TLS settings and a 30-second bound per call.
+- **A webhook that does not answer for a moment no longer turns the hub `Degraded`.** The identity step reads it as still running and tries again on the next pass. An apply the cluster refuses still fails.
+- **A database no longer reads `Updating` when Sveltos puts back what it already delivered.**
+  - Before, the MariaDB operator wrote the position each backup reached as an annotation on the backup object Coral delivers. Sveltos counted that as drift and applied the profile again, and while it did, the database read `Updating` for about ten seconds, every day at its backup time.
+  - A profile Sveltos applies again with the same content it last delivered now keeps the database `Ready`. New content still reads `Updating` until it lands, and a profile the platform cluster refuses still fails.
+  - It covers any controller that writes on what Coral delivers, not only MariaDB's.
+- **Sveltos's register Job no longer runs every four minutes.** It is created only when the management cluster is not registered or Sveltos cannot reach it. Before, it ran around the clock and replaced the management cluster's credential each time; Sveltos renews that credential by itself.
+- **Running `coralctl hub create` again no longer stops at the hub's router on newer OpenStack.**
+  - Before, a second run read Neutron's refusal of a subnet the router already holds by its words. Neutron 2025.1 words it differently, so every second run failed there, including the one this upgrade asks for.
+  - Now it asks Neutron whether the router already has a port on the subnet, and attaches only when it does not.
+- **A `region` the chart cannot take is refused before anything is built.**
+  - Before, `region: RegionOne` built the network, the balancers, the machines and k0s, and then the chart refused it.
+  - `region` is the hub's own key: lowercase letters, digits and dashes. The cloud's region name comes from the clouds.yaml, so a cloud whose region is `RegionOne` takes a key like `regionone`.
+- **A platform cluster on a hub that issues its own certificates gets a cloud controller and volumes.**
+  - Before, with `certificates: privateCA`, the token proxy beside a platform cluster's cloud controller and Cinder CSI controller was never given the hub's CA. It refused the token service's certificate, both crash-looped, and the cluster got no load balancers and no volumes, so no database could be served.
+  - Each platform cluster now gets the CA as ConfigMap `kube-system/osie-sts-ca` before its cloud controller is installed, and the token proxy is given it whenever the hub issues privately. A hub whose token service has a public certificate passes nothing, as before.
+- **Tenant clusters and databases on a hub that issues its own certificates get their kubeconfigs and credentials.**
+  - Before, with `certificates: privateCA`, each platform cluster's tenant relay refused the hub's token service certificate when it fetched the hub's keys. It then refused every call from the hub, so no tenant cluster got a kubeconfig and no database user got a password.
+  - The relay now gets the CA as ConfigMap `coral-tenants/osie-sts-ca` and trusts it beside the system's authorities.
+  - The relay's log and the cluster's condition now name a failed key fetch, where they said only that a key was missing.
+- **A relay that refuses the hub's token no longer marks a new tenant cluster `Refused`.** That is the hub's side failing and not an answer about the order, so a cluster that has never served reads `Provisioning`, and one that has reads `Degraded`, with `Ready=False` naming the refusal. Reading a database's credentials then answers `503`, as when the platform cluster does not answer.
+- **A client-cert cluster whose project grants nothing no longer reads as failing.** Before, every client-cert cluster in a project with an access policy carried `AccessPolicyDelivered=False/AccessGrantsNotEnforced`, published `terminal: true` and severity `problem`, even when the policy had no grants, so a portal told its tenant something had gone wrong. With no grants it now reads `True`. With grants it still says they are recorded and not applied, because that mode signs everyone in with one administrator certificate.
+- **A new hub installs from scratch again.** A fresh `coralctl hub create` stopped at the bootstrap's `sveltos` step, and every step after it stayed `Pending`: the step read the management cluster's registration before Sveltos's CRDs existed, and treated the answer as a failure. An upgrade never met it. A failed create is resumed by running `hub create` again with this release.
+- **A hub's extra controllers join one at a time.** `k0sctl` joined the second and third controller at once. etcd admits one new member at a time, the other retried, and a retry could drop the first member's promotion, so the join never finished. `hub create`, converge and restore now apply with `--concurrency 1`.
+- **`hub destroy` no longer waits on the hub's own volumes.** It waited 15 minutes for volumes its own running pods mount, then exited 1 on a cloud it had left clean. Those volumes now go with the hub's machines, and the wait covers only what can go.
+
+### What's limited now
+
+- **A database's public door changes at most once a minute.** A change to `access.allowedCIDRs`, `access.idleTimeoutSeconds` or the exposure within a minute of the last one answers `429` with `Retry-After` and the finding `DoorChangeTooSoon`, because each change reloads a balancer other databases share. An edit that changes nothing about the door is never limited, and neither is one that only removes access: closing the door, or dropping allowlist entries.
+
+### Response changes
+
+- New field `access.idleTimeoutSeconds`: optional, 60 to 6000, and refused on an order with no public door. Reads answer the limit in force on a database with a door, the default included. An edit that omits it keeps what is stored, and an edit that restates it changes nothing. A restored copy keeps its source's value.
+- `PATCH /v1/services/{id}` can answer `429`, new reason `DoorChangeTooSoon`.
+- New reason `PrivateEndpointRetrying` on `AccessResolved` and on `status.reason`: `terminal: false`, `fault: false`, severity `waiting`. A `Ready` database can carry it, and `TenantProjectUnreachable` too.
+- `EndpointNotServed` is now published `fault: false`. It was `fault: true` while its sentence said an operator has to resolve it.
+- `POST /v1/services` and `PATCH /v1/services/{id}` store and answer `access.allowedCIDRs` and `access.privateEndpoint.allowedCIDRs` as networks: an entry may come back different from how it was sent. A retry of the same request body is still the same request.
+
+### Upgrading
+
+- Install `coralctl` 0.9.18 from osie/coral-paas, then run `coralctl hub upgrade --chart 0.9.18`. It restarts the hub's own controllers. No database pod, node or tenant control plane restarts, and an allowlist already written as networks renders exactly as before.
+- **Every platform cluster gains ConfigMap `kube-system/osie-sts-ca`**, empty on a hub whose token service has a public certificate. On a hub with `certificates: privateCA`, each platform cluster's cloud controller and Cinder CSI controller restart once to take the CA, and so does its tenant relay, which gains ConfigMap `coral-tenants/osie-sts-ca`.
+- **Sveltos moves from 1.15.0 to 1.17.0**, on the hub and on every platform cluster that runs the managed-Kubernetes plane. Its controllers restart once, and so does the drift-detection-manager each managed cluster has. Its CRDs only gain fields.
+  - Sveltos 1.17 reads what a namespaced Profile references from the Profile's own namespace only. Each database's Profile reads its blueprint, so every database blueprint is now also written to `coral-platform`, beside the database Profiles, and each database's Profile reads it there. Without this, no database's profile could be delivered after the upgrade.
+- **Upgrade in a quiet window: every public door's listener and every tenant cluster's node listener change.**
+  - Each of those Services gains two annotations, so the cloud controller updates its listeners, and the manager raises each hosted control plane's listeners on its next publish.
+  - Each update reconfigures the balancer the listener sits on, once per listener, and every listener on that balancer is reloaded with it, so a balancer shared by many doors is reconfigured many times. Public databases may read `Updating` while this happens.
+  - On a running pool of two balancers with 23 listeners, the updates took about 12 minutes. The cloud controller writes several Services at once, the balancer takes one at a time and refuses the rest, and the refused ones back off.
+  - **An update can cut every connection through its balancer.** Each reload leaves the old haproxy process running while it holds connections, and on that pool one update in 23 ran the amphora out of memory: every connection through that balancer ended and new ones were refused for about a second. Until 0.9.18 nothing set a limit that would prevent it, and any burst of door changes, orders or deletes could do the same. Read [load-balancers.md](../load-balancers.md#memory-a-reload-keeps-the-old-process) before you upgrade, and set `externalAccess.connectionLimit` or move the pool to a larger flavor if your balancers are small.
+  - A connection already open keeps the old limit until it reconnects. Only a new connection gets the new limit.
+- **Run `coralctl hub create -f hub.yaml` once afterwards for the hub's own listeners.** `hub upgrade --chart` does not touch them, so until this runs the hub keeps its 50 seconds. It reconfigures the balancer in front of the hub's own apiserver, so leader-elected controllers may restart. On a hub built before its second balancer existed, hosted control planes publish onto that same balancer, so the manager's raise lands in front of the hub's apiserver too, until `hub create` is re-run.
+
+[0.9.18]: https://github.com/osie/coral-paas/releases/tag/v0.9.18
