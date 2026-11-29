@@ -166,13 +166,12 @@ jobs:
           assets=(dist/coralctl-linux-amd64 dist/coralctl-linux-arm64 dist/coralctl-darwin-amd64 dist/coralctl-darwin-arm64
             dist/*.deb dist/*.rpm dist/install.sh dist/THIRD_PARTY_NOTICES.txt dist/SHA256SUMS dist/SHA256SUMS.sigstore.json)
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            # A release published before its run was on the tag carries a signature nothing verifies: replace every asset.
-            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${assets[@]}"
-          else
-            prerelease=()
-            case "$TAG" in *-*) prerelease=(--prerelease) ;; esac
-            gh release create "$TAG" --title "$TAG" --notes-file dist/RELEASE_NOTES.md --verify-tag "${prerelease[@]}" "${assets[@]}"
+            echo "::error::$TAG is published already, and a published release never changes: fix forward with the next release"
+            exit 1
           fi
+          prerelease=()
+          case "$TAG" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$TAG" --title "$TAG" --notes-file dist/RELEASE_NOTES.md --verify-tag "${prerelease[@]}" "${assets[@]}"
 
   smoke:
     needs: [next, release]
