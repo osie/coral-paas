@@ -4,6 +4,85 @@ What changed for operators in each Coral release, newest first. Each section is
 the release notes of the Coral release of the same version, added here when its
 `coralctl` is published.
 
+## [0.10.0] - 2026-11-29
+
+This release gives every published name one meaning, before the API becomes additive-only. An **App** is a catalogue entry, and a **Service** is a running instance of one. A tenant Kubernetes cluster is a Service of the Kubernetes App, so it is created, read and changed under `/v1/services` like every other, and `/v1/clusters` is gone. A request names its `app` and `version` and holds what is asked for in `spec`. There is no order object any more. Names that were metaphors or coined words are replaced by words the reader already knows: a database's `door` is its public endpoint, a balancer is a load balancer, and a held upgrade is waiting.
+
+Every client of the API, every alert route and every dashboard has to change with the hub. A running hub crosses once, during a window in which the API answers no tenant: see [Upgrading](#upgrading).
+
+### What's new
+
+- **Clusters are Services.** `POST /v1/services` with `app: kubernetes` creates a cluster. The calls only a cluster has are under `/v1/services/{id}/kubernetes`: `/node-pools`, `/node-pools/{name}`, `/addons/{name}/upgrade` and `/kubeconfig`. A cluster's own fields are in `spec.kubernetes`.
+- **A permission can name one App.** `servicehub:services:<app>:read` and `servicehub:services:<app>:write`, and the same for `credentials` and `metrics`, sit beside the broad pair. The broad pair now reaches clusters too.
+- **`status.endpoints` is a list,** with one entry per name the App's blueprint declares, for each way it is published.
+- **A name is used once in a project, across clusters and databases.** A create that takes a name already held names the App that holds it.
+
+### Renamed
+
+[Taxonomy](../taxonomy.md) lists every rename. The ones every client meets:
+
+- **Requests and records:**
+  - `engine` → `app`, and `engineVersion` → `version`.
+  - Every asked-for field moves into `spec`.
+  - `databaseName` → `spec.initialDatabase.name`, and `backupRetention` → `spec.backup.retention`.
+  - `recovery.sourceDatabase` → `recovery.sourceService`.
+  - `region` is removed from requests, records and filters.
+  - `deletionPolicy` is removed from the create request. A body that still sends it is refused.
+  - A cluster's sign-in mode is `spec.kubernetes.authentication`.
+- **Routes:**
+  - `/v1/clusters/...` → `/v1/services/...`.
+  - `/v1/metrics/clusters/{id}` → `/v1/metrics/services/{id}`.
+  - `/v1/services/{id}/promote` → `/v1/services/{id}/takeover`.
+  - On the operator API, `/v1/substrate` → `/v1/platform/clusters`, and `nodepools` → `node-pools`.
+- **Scopes:**
+  - `servicehub:clusters:read` and `:write` → `servicehub:services:kubernetes:read` and `:write`.
+  - `servicehub:clusters:kubeconfig` → `servicehub:credentials:kubernetes:read`.
+- **The catalogue:** `orderable` → `available`.
+- **Schemas:** `ServiceOrder` and `ClusterOrder` → one schema, `ServiceCreate`.
+- **Reasons, alerts, metrics and `coralctl`:**
+  - Reasons: `WaitingForDatabase` → `WaitingForService`.
+  - Alerts: `CoralOrder*` → `CoralResource*`, and `CoralDatabase*` → `CoralService*`.
+  - Metrics: `coral_order_*` → `coral_resource_*`, `coral_database_*` → `coral_service_*`, and the `balancer` label → `load_balancer`.
+  - `coralctl hub catalogue` → `coralctl hub catalog`, and `balancer` → `load-balancer`.
+  - The full tables are in [Upgrading a running hub to the new names](../upgrading-to-the-new-names.md#outside-the-hub).
+- **Stored kinds:** the `ManagedCluster` kind is gone. A tenant cluster is a `ManagedService` of app `kubernetes`. The fields of `ManagedService`, `App` and the operator's kinds follow the API's names.
+
+### Fixes
+
+- **A new hub installs from scratch again.** A fresh `coralctl hub create` stopped at the bootstrap's `sveltos` step, and every step after it stayed `Pending`: the step read the management cluster's registration before Sveltos's CRDs existed, and treated the answer as a failure. An upgrade never met it. A failed create is resumed by running `hub create` again with this release.
+- **A hub's extra controllers join one at a time.** `k0sctl` joined the second and third controller at once. etcd admits one new member at a time, the other retried, and a retry could drop the first member's promotion, so the join never finished. `hub create`, converge and restore now apply with `--concurrency 1`.
+- **A fresh hub reads its own token service's name sooner.** It asked for the name before publishing it, and a public resolver kept the empty answer for the zone's negative TTL, up to 30 minutes. It now waits for the bootstrap to publish the name.
+- **`hub destroy` no longer waits on the hub's own volumes.** It waited 15 minutes for volumes its own running pods mount, then exited 1 on a cloud it had left clean. Those volumes now go with the hub's machines, and the wait covers only what can go.
+- **A dead node no longer holds back new private endpoints.** One node that was down, or whose machine was gone, kept every new private endpoint on its platform cluster waiting for multus on it.
+- **A platform cluster's cloud controller may delete a node whose machine is gone.** The chart's role gave it no delete on nodes, so such a node stayed `NotReady` until someone removed it.
+- **A private endpoint's pod waits for its node to build the interface it attaches.** Its first attach used to fail and wait on a retry or a replacement. This needs the network agent image of this release (see Upgrading).
+- **An unready private endpoint says why.** Its operator message, and the `Healed` event when its pod is replaced, now name which readiness check fails.
+- **A cluster held by its platform namespace says what holds it.** Its operator message and a `NamespaceHeld` warning name what the namespace waits on, and the platform cluster's `PoolLoadBalancersHealthy=False` when it is.
+- **A new MariaDB gives each member 30 minutes to start.** The operator's default was 50 seconds. On Galera, a member still copying the data was restarted mid-copy, and on a new database its peer then lost quorum, and the operator never recovers a cluster that has never been healthy. The same limit stopped any member that rejoins with a full copy from finishing it. On replication, a member whose first initialisation outlasted it was restarted halfway, and never started again on the data it had half written. Running databases keep the old window (see Upgrading).
+- **A Kubernetes cluster says when the cloud refuses one of its servers.** A server Nova put in ERROR, for example with "No valid host was found", read as a pool still building, to the tenant and to the operator. On a full cloud the replacement is refused too, so the cluster read that way for good. Nova's fault is now read in the tenant's project and quoted on the pool and on `NodePoolsReady`, and the tenant reads that the cloud refused a server.
+- **A routine retry no longer shows a database Degraded.** An apply that met the engine's operator writing the same object read as a refusal for a minute.
+- **Envoy Gateway can be turned on again with the Gateway API add-on.** Sveltos refused its chart's CRDs because the Gateway API add-on had installed them first.
+- **No warning about the chart's status on a fresh install.** The wedge check no longer reads a status k0s has not written yet.
+
+### Response changes
+
+- A route this release removed answers `410 Gone`, on every method and every path below it, with type `urn:servicehub:error:route-removed` and a detail naming where its calls went. That covers `/v1/clusters`, `/v1/metrics/clusters/{id}`, `/v1/services/{id}/promote`, `/v1/substrate` and `/v1/platform/clusters/{name}/nodepools`. A client still on the previous names never gets a `404` that it could read as its record being gone. A record that is gone still answers `404` with type `urn:servicehub:error:not-found`.
+- A deleting Kubernetes cluster now has `ready: false` and a message. While its resources leave the project, the reason is `DeletingCloudResources` and the message names what is left. Once the project is clean and the platform is still removing it, the new reason is `FinishingDeletion`.
+- A private endpoint whose pod waits for its node's interface reads `PrivateEndpointAwaitingMember`.
+- A Kubernetes cluster that waits on a server the cloud put in ERROR reads the new reason `ServerRefused` on `ready` and on `NodePoolsReady`, published `terminal: false` and severity `Waiting`, because another server is tried. The phase stays the change in flight (`Provisioning` or `Updating`). Its pool's status carries `scaleFailure`, as a platform cluster's pool does. The operation message adds "the cloud refused to build a server of pool <name>, and another is tried". `ServerFault` is unchanged: it stays the platform cluster's reason, where the machine waits for an operator.
+
+### Upgrading
+
+- **The names cross once, by hand, with downtime.** `coralctl hub upgrade --chart` alone would drop every renamed field. Follow [Upgrading a running hub to the new names](../upgrading-to-the-new-names.md): stop the manager, the API and the bootstrapper, export with `hack/newnames`, install the new CRDs, apply, then upgrade the chart. From the stop to the chart upgrade, the API answers no tenant and nothing reconciles. Services keep running on their platform clusters. Tell every consumer of the API before the window, and switch alert routes, silences, dashboards and key files in the same window. Tenant clusters cross too: each is written as a `ManagedService` of app `kubernetes` under the same name and cluster id, and its machines, control plane and workloads are not touched. Rehearse on a hub that does not serve customers first.
+- **Network agent image.** The private-endpoint wait needs the network agent image of this release. Moving `chart.networkAgentImage` to it recreates every private endpoint's pod once: each endpoint stops answering for a few seconds.
+- **MariaDB startup window.** Only MariaDBs created or restored by this release get it. A running one gets it once `StartupWindow` is added to its `spec.renderFeatures`. That restarts its members once, one at a time.
+- **Disabled-project refusals.** These need the hub's identity to read tenant projects: `admin` on its project, or a Keystone policy override granting `identity:get_project` to a role it holds, with a new application credential (see [suspension.md](../suspension.md#the-grant-the-hubs-identity-needs)). Without it they stay off, and `DisabledProjectsObserved` says so.
+
+### Known issues
+
+- **MariaDB behind MaxScale stops taking writes for about 2.5 minutes when its primary's pod restarts under the same name.** No acknowledged write is lost, and a primary that moves to another member is not affected. The cause is in MaxScale; see [upstream-workarounds.md](../upstream-workarounds.md#limits-that-stay-upstream-to-raise).
+- **The first private endpoint on a node that never ran this release's network agent can still race its interface once.** Coral replaces its pod, as before.
+
 ## [0.9.18] - 2026-11-28
 
 `coralctl` is public. Operators install it from [osie/coral-paas](https://github.com/osie/coral-paas) on Linux and macOS, with its install script, Homebrew, or a `.deb` or `.rpm` package, and every download can be checked against a signature. A new connection through a database's public door now stays open for 10 minutes when quiet by default, instead of about 50 seconds, and a tenant can set the limit, a serving database no longer reads as failed when a call goes unanswered for a moment, a database whose allowlist names an address with a network's prefix length now gets its door, and a hub no longer reads Degraded when a download site is slow for a few minutes.
@@ -102,4 +181,5 @@ the release notes of the Coral release of the same version, added here when its
   - A connection already open keeps the old limit until it reconnects. Only a new connection gets the new limit.
 - **Run `coralctl hub create -f hub.yaml` once afterwards for the hub's own listeners.** `hub upgrade --chart` does not touch them, so until this runs the hub keeps its 50 seconds. It reconfigures the balancer in front of the hub's own apiserver, so leader-elected controllers may restart. On a hub built before its second balancer existed, hosted control planes publish onto that same balancer, so the manager's raise lands in front of the hub's apiserver too, until `hub create` is re-run.
 
+[0.10.0]: https://github.com/osie/coral-paas/releases/tag/v0.10.0
 [0.9.18]: https://github.com/osie/coral-paas/releases/tag/v0.9.18

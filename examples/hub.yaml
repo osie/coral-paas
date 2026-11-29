@@ -34,14 +34,14 @@ region: eu-east-1                   # this hub's own region key: lowercase lette
 attach: private                     # private  = the machines live on their own tenant network
                                     #             behind a router (works on any OpenStack).
                                     # public   = ports straight on the shared external network.
-exposure: octavia                   # octavia  = an Octavia LB fronts the control plane and the
+loadBalancerProvider: octavia       # octavia  = an Octavia LB fronts the control plane and the
                                     #             ingress (private+octavia is the portable pair).
                                     # metallb  = MetalLB owns a public VIP (needs attach: public).
                                     # private + metallb is refused.
 # loadBalancerFlavor: lb1.medium    # (optional) the Octavia flavor, by name or id, the hub's own
-                                    # balancers and every platform cluster pool naming none are
+                                    # load balancers and every platform cluster pool naming none are
                                     # built on. A pool names its own in spec.externalAccess.flavor.
-                                    # A balancer keeps its flavor until it is replaced.
+                                    # A load balancer keeps its flavor until it is replaced.
 
 externalNetwork: public             # the uplink network, by name or id.
 subnetCIDR: 10.44.0.0/24            # (default 10.44.0.0/24) the hub's own subnet under
@@ -51,9 +51,9 @@ nameservers:                        # (default the cloud's) resolvers the subnet
   - 1.1.1.1
   - 8.8.8.8
 
-# Who may reach the two operator-facing doors — SSH (22) and the apiserver
-# (through the balancer). Empty = open to the world. The control-plane join and
-# konnectivity ports are NOT restricted here: the nodes dial them from their own
+# Who may reach the two operator-facing endpoints — SSH (22) and the apiserver
+# (through the load balancer). Empty = open to the world. The control-plane join and
+# konnectivity ports are NOT restricted here: the nodes connect to them from their own
 # addresses. Re-applying a changed list CONVERGES — old rules are removed, and
 # an emptied list reopens.
 adminCIDRs:
@@ -72,14 +72,14 @@ pools:
     role: control-plane             # exactly one pool is this. An odd count of >= 3, for etcd.
     flavor: b2i.8c-8g
     count: 3
-    antiAffinity: soft              # (default) or hard. Every pool's machines join the Nova
-                                    #   server group <name>-<pool>. soft spreads them across
-                                    #   hypervisors where Nova can; hard fails a machine's build
-                                    #   rather than put it beside another of its pool. hard needs
+    antiAffinity: Soft              # (default) or Hard. Every pool's machines join the Nova
+                                    #   server group <name>-<pool>. Soft spreads them across
+                                    #   hypervisors where Nova can; Hard fails a machine's build
+                                    #   rather than put it beside another of its pool. Hard needs
                                     #   count + 1 eligible hypervisors for a rebuild. Nova fixes
                                     #   the policy when it creates the group; see "Hypervisor
                                     #   placement" in operator-install.md.
-    # maxPerHost: 2                 # (hard only) how many of the pool's machines one hypervisor
+    # maxPerHost: 2                 # (Hard only) how many of the pool's machines one hypervisor
                                     #   may hold: Nova's max_server_per_host rule, so a pool can
                                     #   hold more machines than there are hypervisors.
     # image inherits the spec-level `image` below when omitted; diskGB and volumeType likewise.
@@ -135,16 +135,17 @@ certificates:                       # exactly one issuer object, and that object
   # existing: {}                    # issue from ClusterIssuers already on the cluster.
 
 identity:
-  clusterAccess: client-cert        # (default oidc) how tenants authenticate to their clusters,
-                                    #   for an order that names no access mode. The order records
+  clusterAuthentication: client-cert  # (default oidc) how tenants authenticate to their clusters,
+                                    #   for a request that names no access mode. The cluster records
                                     #   it, so changing this later leaves that cluster as built.
-  clusterAccessModes: [client-cert, oidc]
-                                    #   (optional) the modes an order may name in its `access`
-                                    #   field; must include clusterAccess. Empty offers
-                                    #   clusterAccess alone. The catalogue publishes the list on
-                                    #   the kubernetes app as `kubernetes.access`.
+  clusterAuthenticationModes: [client-cert, oidc]
+                                    #   (optional) the modes a request may name in its
+                                    #   `spec.kubernetes.authentication` field; must include
+                                    #   clusterAuthentication. Empty offers clusterAuthentication alone. The
+                                    #   catalogue publishes the list on the kubernetes app as
+                                    #   `kubernetes.authentication`.
   allowedLoginIssuerPrefix: https://osie.example.com/realms/
-                                    #   (optional) every realm issuer OSIE asserts with an order
+                                    #   (optional) every realm issuer OSIE asserts with a request
                                     #   must start with it; the issuer itself is stamped per cluster.
   externalServiceID: svc-eu-east    #   (optional) the id this Coral is registered under in OSIE IAM,
                                     #   and the scope segment of every urn:servicehub: resource a policy
@@ -195,10 +196,10 @@ dns:
                                     #   A kind takes its own entry, then its family's <family>/*;
                                     #   every app the hub enables needs one or the spec is refused.
                                     #   Tenants' connection strings carry these names, so an entry
-                                    #   is changed only while no order of its kind exists.
+                                    #   is changed only while no resource of its kind exists.
     kubernetes/*: k8s.eu-east.example.com            # tenant apiservers: <cluster>.k8s.eu-east.example.com
-    database/*: db.example.net                       # every database engine, through Cloudflare...
-    database/postgresql: pg.eu-east.example.com      # ...but PostgreSQL, which has its own:
+    service/*: db.example.net                        # every database engine, through Cloudflare...
+    service/postgresql: pg.eu-east.example.com       # ...but PostgreSQL, which has its own:
                                                      #   <id>.pg…, <id>-N.pg…, <id>-N.private.pg…
 
 # --- the platform the hub installs -------------------------------------------
@@ -218,13 +219,13 @@ chart:
 
 # --- what the hub provisions ------------------------------------------------------
 #
-# Nothing is offered until it is declared here. `coralctl hub catalogue` prints the
-# example catalogue — every engine this build ships, one Kubernetes app, and the
+# Nothing is offered until it is declared here. `coralctl hub catalog` prints the
+# example catalogue — every engine this release ships, one Kubernetes app, and the
 # instance types each role ships offering — to paste in and edit; `coralctl hub
-# catalogue -f hub.yaml` checks the references between the declarations before a
+# catalog -f hub.yaml` checks the references between the declarations before a
 # create or an upgrade would. The full shape of all three is docs/apps.md.
 #
-# There are no defaults: an order names each group's instance type, unless its role
+# There are no defaults: a request names each group's instance type, unless its role
 # offers exactly one, and each data-holding group's storage size, at least the
 # smallest volume its engine runs on.
 
@@ -234,7 +235,7 @@ apps:                               # which apps this hub provisions, BY NAME. W
       instances:                    #   smallest volume it runs on — ships with the platform
         instanceTypes: [db.small, db.large]   # and is the same on every hub. An app whose
     allowPublicInternet: true       #   roles all take what they ship offering is `- <name>`.
-                                    # (default false) whether an order's allowedCIDRs may admit
+                                    # (default false) whether a request's allowedCIDRs may admit
                                     #   every address there is: 0.0.0.0/0, ::/0, or prefixes
                                     #   covering a family. Refused at load for valkey (no
                                     #   published endpoint) and kubernetes (no allowlist).
@@ -311,7 +312,7 @@ storageTypes:                       # StorageType CRs: the kinds of volume a dat
 platformClusters:                   # the clusters tenants' databases and control planes run
   - name: shared-eu-east-1          #   on; see docs/operator-install.md and docs/platform-clusters.md.
     spec:
-      appKinds: [database/postgresql, database/mongodb, kubernetes/kubernetes]
+      appKinds: [service/postgresql, service/mongodb, kubernetes/kubernetes]
       engine: k0smotron             # (default: the substrate blueprint's defaultEngine, written
                                     #   once) what the cluster itself is built with; fixed once set.
       controlPlaneEngines: [k0smotron]  # (default: the workload blueprint's defaultEngine, on a
@@ -338,10 +339,10 @@ platformClusters:                   # the clusters tenants' databases and contro
             spread: true            # (default false) its machines join the Nova server group
                                     #   <cluster>-<pool>. Turning it on or off replaces every
                                     #   machine in the pool.
-            antiAffinity: hard      # (default soft, needs spread) soft spreads where Nova can and
-                                    #   can stack machines Cluster API creates together; hard
+            antiAffinity: Hard      # (default Soft, needs spread) Soft spreads where Nova can and
+                                    #   can stack machines Cluster API creates together; Hard
                                     #   fails a machine's build rather than break the rule.
-            maxPerHost: 2           # (hard only) Nova's max_server_per_host: 6 machines on 3
+            maxPerHost: 2           # (Hard only) Nova's max_server_per_host: 6 machines on 3
                                     #   hypervisors here. A change of antiAffinity or maxPerHost
                                     #   rolls the pool onto a new group; see "Hypervisor
                                     #   placement" in operator-install.md.
@@ -367,7 +368,7 @@ backupRepositories:                 # where database backups go; the S3 key is r
 databaseBackups:                    # (default: "0 0 2 * * *", 02:00 daily, as every app ships)
   schedule: "0 0 14 * * *"          #   when every database app this hub enables takes its scheduled
                                     #   base backup: six cron fields, seconds first, read in UTC.
-                                    #   `hub upgrade` moves every existing database onto a changed
+                                    #   `hub upgrade` changes every existing database to a changed
                                     #   one. A schedule an enabled engine cannot run is refused when
                                     #   the spec loads: MySQL needs every day and one hour (or `*`).
   # apps:                           # (optional) one app's own schedule, over the one above.
@@ -423,7 +424,7 @@ monitoring:
 kubeconfig: eu-east.kubeconfig      # (default <name>.kubeconfig beside this file) where the
                                     #   admin kubeconfig is written.
 operatorKey: ~/.rc/eu-east.operator-key
-                                    # (default <name>.operator-key beside this file, minted once
+                                    # (default <name>.operator-key beside this file, created once
                                     #   by `coralctl hub create`) the key `coralctl
                                     #   workload-cluster` signs with. The hub holds its other
                                     #   half in coral-upstream; it reaches the operator routes
@@ -468,9 +469,9 @@ addons:
       startTime: "01:00"            #   tenant's own change applies at once. startTime "00:00" with
       duration: 4h                  #   duration 24h is any hour.
 
-quotas:                             # what one project may order.
+quotas:                             # what one project may create.
   clustersPerProject: 5             # (default 5) tenant Kubernetes clusters one project may hold at once;
-                                    #   an order beyond it is refused with 409 naming the ceiling and the count.
+                                    #   a request beyond it is refused with 409 naming the ceiling and the count.
 
 manifests:                          # objects of your own the hub carries. create and upgrade --chart apply
   - path: hub-manifests/            #   them server-side once the platform is up, label each
@@ -484,7 +485,7 @@ manifests:                          # objects of your own the hub carries. creat
 #
 # Instead of building machines, coralctl can install Coral on a Kubernetes
 # cluster you built and run, through its kubeconfig. Add the block below and
-# leave out attach, exposure, pools, nodes, flavor, image, diskGB, volumeType,
+# leave out attach, loadBalancerProvider, pools, nodes, flavor, image, diskGB, volumeType,
 # subnetCIDR, nameservers, adminCIDRs, sshKey, kubeconfig, backup and
 # controlPlaneBackups.hubEvery: each describes machines or an etcd coralctl builds,
 # and each is refused with it. `coralctl hub preflight -f` checks
@@ -497,7 +498,7 @@ manifests:                          # objects of your own the hub carries. creat
 #     context: eu-east-hub-admin             # (default the kubeconfig's current-context)
 #     clusterID: eu-east-hub                 # (default name) the <id> in the apiserver's
 #                                            #   --service-account-issuer, 8 to 64 characters.
-#     hostedControlPlanes:                   # the Octavia balancer platform workers reach
+#     hostedControlPlanes:                   # the Octavia load balancer platform workers reach
 #       loadBalancerID: 00000000-0000-0000-0000-000000000001   # their hosted control planes
 #       address: 10.20.0.50                  #   through: its VIP on subnetID,
 #       subnetID: 00000000-0000-0000-0000-000000000002         # the subnet every node is on.
