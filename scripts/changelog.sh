@@ -22,7 +22,7 @@ trap 'rm -f "$section" "$out"' EXIT
 
 {
 	printf '## [%s] - %s\n\n' "$version" "$date"
-	awk '/^```/ { fence = !fence } !fence && /^#/ { $0 = "#" $0 } { print }' "$notes"
+	"$(dirname "$0")/publicnotes.sh" "$notes" | awk '/^```/ { fence = !fence } !fence && /^#/ { $0 = "#" $0 } { print }'
 	printf '\n'
 } >"$section"
 

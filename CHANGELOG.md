@@ -19,7 +19,7 @@ Every client of the API, every alert route and every dashboard has to change wit
 
 ### Renamed
 
-[Taxonomy](../taxonomy.md) lists every rename. The ones every client meets:
+The renames every client meets:
 
 - **Requests and records:**
   - `engine` → `app`, and `engineVersion` → `version`.
@@ -44,7 +44,8 @@ Every client of the API, every alert route and every dashboard has to change wit
   - Alerts: `CoralOrder*` → `CoralResource*`, and `CoralDatabase*` → `CoralService*`.
   - Metrics: `coral_order_*` → `coral_resource_*`, `coral_database_*` → `coral_service_*`, and the `balancer` label → `load_balancer`.
   - `coralctl hub catalogue` → `coralctl hub catalog`, and `balancer` → `load-balancer`.
-  - The full tables are in [Upgrading a running hub to the new names](../upgrading-to-the-new-names.md#outside-the-hub).
+  - The full tables come with the crossing guide (see Upgrading).
+- **Enum values:** a state or a mode is spelled in PascalCase, as Kubernetes writes them. A condition's severity `ok`, `waiting`, `problem` → `Ok`, `Waiting`, `Problem`, and a finding's severity `REFUSED`, `WARNING`, `NOTE` → `Refused`, `Warning`, `Note`. A value that names a thing, such as an App, a channel or a family, stays lower-case. A client that compares these values must compare the new spelling.
 - **Stored kinds:** the `ManagedCluster` kind is gone. A tenant cluster is a `ManagedService` of app `kubernetes`. The fields of `ManagedService`, `App` and the operator's kinds follow the API's names.
 
 ### Fixes
@@ -73,14 +74,14 @@ Every client of the API, every alert route and every dashboard has to change wit
 
 ### Upgrading
 
-- **The names cross once, by hand, with downtime.** `coralctl hub upgrade --chart` alone would drop every renamed field. Follow [Upgrading a running hub to the new names](../upgrading-to-the-new-names.md): stop the manager, the API and the bootstrapper, export with `hack/newnames`, install the new CRDs, apply, then upgrade the chart. From the stop to the chart upgrade, the API answers no tenant and nothing reconciles. Services keep running on their platform clusters. Tell every consumer of the API before the window, and switch alert routes, silences, dashboards and key files in the same window. Tenant clusters cross too: each is written as a `ManagedService` of app `kubernetes` under the same name and cluster id, and its machines, control plane and workloads are not touched. Rehearse on a hub that does not serve customers first.
+- **The names cross once, by hand, with downtime.** `coralctl hub upgrade --chart` alone would drop every renamed field. A hub on 0.9.x crosses with the Coral team's crossing tool and guide, which they hand over on request: the manager, the API and the bootstrapper stop, the tool exports and rewrites the stored objects under this release's CRDs, then the chart is upgraded. From the stop to the chart upgrade, the API answers no tenant and nothing reconciles. Services keep running on their platform clusters. Tell every consumer of the API before the window, and switch alert routes, silences, dashboards and key files in the same window. Tenant clusters cross too: each is written as a `ManagedService` of app `kubernetes` under the same name and cluster id, and its machines, control plane and workloads are not touched. Rehearse on a hub that does not serve customers first.
 - **Network agent image.** The private-endpoint wait needs the network agent image of this release. Moving `chart.networkAgentImage` to it recreates every private endpoint's pod once: each endpoint stops answering for a few seconds.
 - **MariaDB startup window.** Only MariaDBs created or restored by this release get it. A running one gets it once `StartupWindow` is added to its `spec.renderFeatures`. That restarts its members once, one at a time.
-- **Disabled-project refusals.** These need the hub's identity to read tenant projects: `admin` on its project, or a Keystone policy override granting `identity:get_project` to a role it holds, with a new application credential (see [suspension.md](../suspension.md#the-grant-the-hubs-identity-needs)). Without it they stay off, and `DisabledProjectsObserved` says so.
+- **Disabled-project refusals.** These need the hub's identity to read tenant projects: `admin` on its project, or a Keystone policy override granting `identity:get_project` to a role it holds, with a new application credential (see suspension.md). Without it they stay off, and `DisabledProjectsObserved` says so.
 
 ### Known issues
 
-- **MariaDB behind MaxScale stops taking writes for about 2.5 minutes when its primary's pod restarts under the same name.** No acknowledged write is lost, and a primary that moves to another member is not affected. The cause is in MaxScale; see [upstream-workarounds.md](../upstream-workarounds.md#limits-that-stay-upstream-to-raise).
+- **MariaDB behind MaxScale stops taking writes for about 2.5 minutes when its primary's pod restarts under the same name.** No acknowledged write is lost, and a primary that moves to another member is not affected. The cause is in MaxScale; see upstream-workarounds.md.
 - **The first private endpoint on a node that never ran this release's network agent can still race its interface once.** Coral replaces its pod, as before.
 
 ## [0.9.18] - 2026-11-28
@@ -96,8 +97,8 @@ Every client of the API, every alert route and every dashboard has to change wit
   - Each release is installed all of these ways, on every platform, by the workflow that publishes it.
 - **`coralctl version --check`** unpacks the `k0sctl` and `helm` the CLI carries and runs them, so a binary that cannot run on a machine says so before a hub depends on it.
 - **`THIRD_PARTY_NOTICES.txt`** comes with every release: the licenses of the open-source software inside `coralctl`.
-- **`externalAccess.connectionLimit`** on a platform cluster caps the connections each listener on its pool accepts, and with them how much memory each haproxy process on the pool's balancers takes. Unset, nothing changes and nothing is written. See [load-balancers.md](../load-balancers.md#memory-a-reload-keeps-the-old-process).
-- **Octavia flavors.** `loadBalancerFlavor` in `hub.yaml` names the flavor the hub's own balancers and every pool are built on, and `spec.externalAccess.flavor` names a pool's own. `coralctl hub create` resolves each and refuses one the project cannot build on. A balancer keeps its flavor until `coralctl hub balancer replace` or `coralctl cluster balancer replace` rebuilds it, and the plan says which flavor it moves to. See [load-balancers.md](../load-balancers.md#flavors).
+- **`externalAccess.connectionLimit`** on a platform cluster caps the connections each listener on its pool accepts, and with them how much memory each haproxy process on the pool's balancers takes. Unset, nothing changes and nothing is written. See load-balancers.md.
+- **Octavia flavors.** `loadBalancerFlavor` in `hub.yaml` names the flavor the hub's own balancers and every pool are built on, and `spec.externalAccess.flavor` names a pool's own. `coralctl hub create` resolves each and refuses one the project cannot build on. A balancer keeps its flavor until `coralctl hub balancer replace` or `coralctl cluster balancer replace` rebuilds it, and the plan says which flavor it moves to. See load-balancers.md.
 
 ### Fixes
 
@@ -177,7 +178,7 @@ Every client of the API, every alert route and every dashboard has to change wit
   - Each of those Services gains two annotations, so the cloud controller updates its listeners, and the manager raises each hosted control plane's listeners on its next publish.
   - Each update reconfigures the balancer the listener sits on, once per listener, and every listener on that balancer is reloaded with it, so a balancer shared by many doors is reconfigured many times. Public databases may read `Updating` while this happens.
   - On a running pool of two balancers with 23 listeners, the updates took about 12 minutes. The cloud controller writes several Services at once, the balancer takes one at a time and refuses the rest, and the refused ones back off.
-  - **An update can cut every connection through its balancer.** Each reload leaves the old haproxy process running while it holds connections, and on that pool one update in 23 ran the amphora out of memory: every connection through that balancer ended and new ones were refused for about a second. Until 0.9.18 nothing set a limit that would prevent it, and any burst of door changes, orders or deletes could do the same. Read [load-balancers.md](../load-balancers.md#memory-a-reload-keeps-the-old-process) before you upgrade, and set `externalAccess.connectionLimit` or move the pool to a larger flavor if your balancers are small.
+  - **An update can cut every connection through its balancer.** Each reload leaves the old haproxy process running while it holds connections, and on that pool one update in 23 ran the amphora out of memory: every connection through that balancer ended and new ones were refused for about a second. Until 0.9.18 nothing set a limit that would prevent it, and any burst of door changes, orders or deletes could do the same. Read load-balancers.md before you upgrade, and set `externalAccess.connectionLimit` or move the pool to a larger flavor if your balancers are small.
   - A connection already open keeps the old limit until it reconnects. Only a new connection gets the new limit.
 - **Run `coralctl hub create -f hub.yaml` once afterwards for the hub's own listeners.** `hub upgrade --chart` does not touch them, so until this runs the hub keeps its 50 seconds. It reconfigures the balancer in front of the hub's own apiserver, so leader-elected controllers may restart. On a hub built before its second balancer existed, hosted control planes publish onto that same balancer, so the manager's raise lands in front of the hub's apiserver too, until `hub create` is re-run.
 

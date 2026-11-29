@@ -96,7 +96,7 @@ jobs:
             make release-prep TAG="$TAG"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add Formula/coralctl.rb examples/hub.yaml CHANGELOG.md
+            git add Formula/coralctl.rb examples/hub.yaml README.md CHANGELOG.md
             git commit -q -m "Release coralctl $TAG"
             git tag -a "$TAG" -m "coralctl $TAG"
             git push origin HEAD:main "refs/tags/$TAG"
@@ -171,7 +171,8 @@ jobs:
           fi
           prerelease=()
           case "$TAG" in *-*) prerelease=(--prerelease) ;; esac
-          gh release create "$TAG" --title "$TAG" --notes-file dist/RELEASE_NOTES.md --verify-tag "${prerelease[@]}" "${assets[@]}"
+          scripts/publicnotes.sh dist/RELEASE_NOTES.md > dist/PUBLIC_NOTES.md
+          gh release create "$TAG" --title "$TAG" --notes-file dist/PUBLIC_NOTES.md --verify-tag "${prerelease[@]}" "${assets[@]}"
 
   smoke:
     needs: [next, release]

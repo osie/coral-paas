@@ -48,3 +48,15 @@ if "$root/scripts/changelog.sh" 1.2.0 2026-11-01 "$work/missing.md" "$work/CHANG
 fi
 cmp -s "$work/before" "$work/CHANGELOG.md" || bad "missing notes changed the changelog"
 echo "PASS: refuses missing release notes"
+
+printf 'Linked notes.\n\nSee [Taxonomy](../taxonomy.md), [a guide](docs/missing.md#a), [the README](README.md) and [Sigstore](https://www.sigstore.dev/).\n' >"$work/three.md"
+"$root/scripts/changelog.sh" 1.2.0 2026-11-02 "$work/three.md" "$work/CHANGELOG.md" >/dev/null
+grep -qF 'See Taxonomy, a guide, [the README](README.md) and [Sigstore](https://www.sigstore.dev/).' "$work/CHANGELOG.md" || bad "a link to a page this repository does not carry was kept, or one it carries was dropped"
+echo "PASS: keeps the text of a link to a page this repository does not carry, and drops its target"
+
+if ! "$root/scripts/publicnotes.sh" "$root/CHANGELOG.md" | cmp -s - "$root/CHANGELOG.md"; then
+	echo "FAIL: CHANGELOG.md links a path this repository does not carry:" >&2
+	"$root/scripts/publicnotes.sh" "$root/CHANGELOG.md" | diff "$root/CHANGELOG.md" - >&2 || true
+	exit 1
+fi
+echo "PASS: every relative link in CHANGELOG.md names a path this repository carries"
