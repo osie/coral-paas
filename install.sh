@@ -12,7 +12,7 @@ usage() {
 Install coralctl, the operator CLI for Coral.
 
   curl -sSfL https://github.com/osie/coral-paas/releases/latest/download/install.sh | sh
-  curl -sSfL https://github.com/osie/coral-paas/releases/latest/download/install.sh | sh -s -- --version v0.9.18
+  curl -sSfL https://github.com/osie/coral-paas/releases/latest/download/install.sh | sh -s -- --version <tag>
 
 Options:
   --version <tag>   the release to install (default: the latest)

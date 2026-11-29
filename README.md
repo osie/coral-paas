@@ -110,7 +110,7 @@ send us.
 | Platform | File | Install paths | Verified on every release |
 |---|---|---|---|
 | **Linux x86-64** | `coralctl-linux-amd64` | `install.sh`, Homebrew, `.deb`, `.rpm` | Ubuntu 24.04, Debian 13, Fedora 44, Rocky Linux 9 |
-| **Linux arm64** | `coralctl-linux-arm64` | `install.sh`, `.deb`, `.rpm` | Ubuntu 24.04, Debian 13, Rocky Linux 9 |
+| **Linux arm64** | `coralctl-linux-arm64` | `install.sh`, Homebrew, `.deb`, `.rpm` | Ubuntu 24.04, Debian 13, Rocky Linux 9 |
 | **macOS Apple silicon** | `coralctl-darwin-arm64` | `install.sh`, Homebrew | macOS 15 |
 | **macOS Intel** | `coralctl-darwin-amd64` | `install.sh`, Homebrew | macOS 15 |
 | **Windows** | none | run the Linux file inside WSL2 | not verified |
@@ -130,8 +130,8 @@ curl -sSfL https://github.com/osie/coral-paas/releases/latest/download/install.s
 It picks the file for the machine, checks it against the release's
 `SHA256SUMS`, checks `SHA256SUMS` against its signature when `cosign` is
 installed, and installs `coralctl` into `/usr/local/bin`. Pass
-`--version v0.9.18` for a given release or `--dir <path>` for another
-directory: `curl … | sh -s -- --version v0.9.18`. A region without access to
+`--version v0.10.0` for a given release or `--dir <path>` for another
+directory: `curl … | sh -s -- --version v0.10.0`. A region without access to
 GitHub can mirror one release's files and point `CORALCTL_DOWNLOAD_URL` at them.
 
 </details>
@@ -153,7 +153,7 @@ with it.
 <summary><strong>Debian and Ubuntu</strong></summary>
 
 ```sh
-V=0.9.18; ARCH=$(dpkg --print-architecture)
+V=0.10.0; ARCH=$(dpkg --print-architecture)
 curl -sSfLO "https://github.com/osie/coral-paas/releases/download/v$V/coralctl_${V}_${ARCH}.deb"
 sudo apt-get install "./coralctl_${V}_${ARCH}.deb"
 ```
@@ -164,7 +164,7 @@ sudo apt-get install "./coralctl_${V}_${ARCH}.deb"
 <summary><strong>RHEL, Rocky Linux, AlmaLinux and Fedora</strong></summary>
 
 ```sh
-V=0.9.18; ARCH=$(uname -m)
+V=0.10.0; ARCH=$(uname -m)
 sudo dnf install "https://github.com/osie/coral-paas/releases/download/v$V/coralctl-$V-1.$ARCH.rpm"
 ```
 
@@ -174,7 +174,7 @@ sudo dnf install "https://github.com/osie/coral-paas/releases/download/v$V/coral
 <summary><strong>By hand</strong></summary>
 
 ```sh
-V=v0.9.18; FILE=coralctl-linux-amd64          # or -linux-arm64, -darwin-amd64, -darwin-arm64
+V=v0.10.0; FILE=coralctl-linux-amd64          # or -linux-arm64, -darwin-amd64, -darwin-arm64
 curl -sSfLO "https://github.com/osie/coral-paas/releases/download/$V/$FILE"
 curl -sSfL  "https://github.com/osie/coral-paas/releases/download/$V/SHA256SUMS" | grep " $FILE\$" | sha256sum -c -
 sudo install -m 0755 "$FILE" /usr/local/bin/coralctl
@@ -200,7 +200,7 @@ signature made by this repository's release workflow at the release's tag. With
 [cosign](https://github.com/sigstore/cosign) 2.4 or newer:
 
 ```sh
-V=v0.9.18
+V=v0.10.0
 cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
   --certificate-identity "https://github.com/osie/coral-paas/.github/workflows/release.yml@refs/tags/$V" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
@@ -219,7 +219,7 @@ documents every field, with the value each one defaults to:
 
 ```sh
 mkdir -p hubs/region-one && cd hubs/region-one
-curl -sSfLo hub.yaml https://raw.githubusercontent.com/osie/coral-paas/v0.9.18/examples/hub.yaml
+curl -sSfLo hub.yaml https://raw.githubusercontent.com/osie/coral-paas/v0.10.0/examples/hub.yaml
 $EDITOR hub.yaml                 # the cloud, the region, the network, the machines
 coralctl use hub.yaml            # the commands below then need no -f
 coralctl hub create              # builds the network, machines, Kubernetes and the platform
@@ -249,11 +249,16 @@ refuses to apply its schemas over a newer release's, and names the version to
 use. To upgrade a hub, install the new `coralctl` first, then:
 
 ```sh
-coralctl hub upgrade --chart 0.9.18
+coralctl hub upgrade --chart 0.10.0
 ```
 
 The [changelog](CHANGELOG.md) says what each release changes, and what an
 upgrade restarts.
+
+A hub on 0.9.x does not upgrade to 0.10 this way. Release 0.10 renames the
+names a hub stores, and `hub upgrade` alone would drop every renamed field. Such a hub
+crosses once, by hand, with the Coral team's crossing tool and guide, which
+they hand over on request.
 
 ## Container images
 

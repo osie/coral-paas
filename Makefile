@@ -41,21 +41,24 @@ pull: tag ## Pull coralctl $(TAG) into dist/, checking its signature and every c
 	built=$$(./coralctl-linux-amd64 version)
 	[[ $$built == "coralctl $(TAG) "* ]] || { echo "dist/coralctl-linux-amd64 is not $(TAG): $${built%%$$'\n'*}" >&2; exit 1; }
 
-formula: ## Write Formula/coralctl.rb and examples/hub.yaml from the coralctl in dist/
+formula: ## Write Formula/coralctl.rb, examples/hub.yaml and README.md's pins from the coralctl in dist/
 	@scripts/formula.sh "$(VERSION)" dist > Formula/coralctl.rb
 	cp dist/hub.example.yaml examples/hub.yaml
-	echo "wrote Formula/coralctl.rb and examples/hub.yaml for $(TAG)"
+	scripts/readme.sh "$(VERSION)" README.md
+	echo "wrote Formula/coralctl.rb, examples/hub.yaml and README.md for $(TAG)"
 
 changelog: tag ## Add $(TAG)'s section to CHANGELOG.md from the release notes in dist/
 	@scripts/changelog.sh "$(VERSION)" "$$(date -u +%Y-%m-%d)" dist/RELEASE_NOTES.md
 
 release-prep: pull formula changelog ## Pull $(TAG), check its signature, and write the formula, example spec and changelog section that pin it
 
-check-pins: tag ## Formula/coralctl.rb, examples/hub.yaml and CHANGELOG.md name the coralctl in dist/
+check-pins: tag ## Formula/coralctl.rb, examples/hub.yaml, README.md and CHANGELOG.md name the coralctl in dist/
 	@diff -u Formula/coralctl.rb <(scripts/formula.sh "$(VERSION)" dist) || { echo "Formula/coralctl.rb does not pin $(TAG): run make release-prep TAG=$(TAG)" >&2; exit 1; }
 	cmp -s examples/hub.yaml dist/hub.example.yaml || { echo "examples/hub.yaml is not $(TAG)'s: run make release-prep TAG=$(TAG)" >&2; exit 1; }
 	grep -q "^## \[$(VERSION)\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for $(VERSION)" >&2; exit 1; }
-	echo "Formula/coralctl.rb, examples/hub.yaml and CHANGELOG.md pin $(TAG)"
+	others=$$(grep -oE '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?' README.md | sort -u | grep -vxF "$(VERSION)" || true)
+	[ -z "$$others" ] || { echo "README.md names $$others besides $(TAG): run make release-prep TAG=$(TAG)" >&2; exit 1; }
+	echo "Formula/coralctl.rb, examples/hub.yaml, README.md and CHANGELOG.md pin $(TAG)"
 
 completions: ## Write the shell completions into dist/completions
 	@mkdir -p dist/completions
