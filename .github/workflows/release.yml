@@ -60,10 +60,64 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           if [ -n "$tag" ]; then echo "publishing $tag"; else echo "every coralctl Coral has published is released here"; fi
 
+  # A run on main pins the release and tags it, then starts this workflow on the tag: the signature names the tag only
+  # when the signing run is on it, and a tag pushed with this run's token starts no run of its own.
+  prepare:
+    name: tag ${{ needs.next.outputs.tag }}
+    needs: next
+    if: needs.next.outputs.tag != '' && github.ref_type != 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    env:
+      TAG: ${{ needs.next.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: sigstore/cosign-installer@v4.1.3
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Install oras
+        run: |
+          curl -fsSL "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz" |
+            sudo tar -xz -C /usr/local/bin oras
+
+      - name: Pull coralctl, checking it was signed by Coral's release at this tag, and pin it on main
+        run: |
+          make tag TAG="$TAG"
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "$TAG is tagged already"
+          else
+            make release-prep TAG="$TAG"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add Formula/coralctl.rb examples/hub.yaml CHANGELOG.md
+            git commit -q -m "Release coralctl $TAG"
+            git tag -a "$TAG" -m "coralctl $TAG"
+            git push origin HEAD:main "refs/tags/$TAG"
+          fi
+
+      - name: Publish from the tag, unless a run on it is already under way
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          busy=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml --branch "$TAG" --json status \
+            --jq '[.[] | select(.status != "completed")] | length')
+          if [ "$busy" != 0 ]; then
+            echo "a run on $TAG is under way"
+          else
+            gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" -f tag="$TAG"
+          fi
+
   release:
     name: publish ${{ needs.next.outputs.tag }}
     needs: next
-    if: needs.next.outputs.tag != ''
+    if: needs.next.outputs.tag != '' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -71,9 +125,15 @@ jobs:
     env:
       TAG: ${{ needs.next.outputs.tag }}
     steps:
+      - name: The run is on the tag it publishes
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          [ "$REF_NAME" = "$TAG" ] || { echo "::error::this run is on $REF_NAME and would publish $TAG"; exit 1; }
+
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.ref }}
           fetch-depth: 0
 
       - uses: sigstore/cosign-installer@v4.1.3
@@ -87,21 +147,8 @@ jobs:
           curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" |
             sudo tar -xz -C /usr/local/bin nfpm
 
-      - name: Pull coralctl, checking it was signed by Coral's release at this tag, and pin it on main
-        run: |
-          make tag TAG="$TAG"
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-            git checkout -q "$TAG"
-            make pull TAG="$TAG"
-          else
-            make release-prep TAG="$TAG"
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add Formula/coralctl.rb examples/hub.yaml CHANGELOG.md
-            git commit -q -m "Release coralctl $TAG"
-            git tag -a "$TAG" -m "coralctl $TAG"
-            git push origin HEAD:main "refs/tags/$TAG"
-          fi
+      - name: Pull coralctl, checking it was signed by Coral's release at this tag
+        run: make pull TAG="$TAG"
 
       - name: Every pin names this release
         run: make check-pins TAG="$TAG"
@@ -116,12 +163,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          prerelease=()
-          case "$TAG" in *-*) prerelease=(--prerelease) ;; esac
-          gh release create "$TAG" --title "$TAG" --notes-file dist/RELEASE_NOTES.md --verify-tag "${prerelease[@]}" \
-            dist/coralctl-linux-amd64 dist/coralctl-linux-arm64 dist/coralctl-darwin-amd64 dist/coralctl-darwin-arm64 \
-            dist/*.deb dist/*.rpm dist/install.sh dist/THIRD_PARTY_NOTICES.txt \
-            dist/SHA256SUMS dist/SHA256SUMS.sigstore.json
+          assets=(dist/coralctl-linux-amd64 dist/coralctl-linux-arm64 dist/coralctl-darwin-amd64 dist/coralctl-darwin-arm64
+            dist/*.deb dist/*.rpm dist/install.sh dist/THIRD_PARTY_NOTICES.txt dist/SHA256SUMS dist/SHA256SUMS.sigstore.json)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A release published before its run was on the tag carries a signature nothing verifies: replace every asset.
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${assets[@]}"
+          else
+            prerelease=()
+            case "$TAG" in *-*) prerelease=(--prerelease) ;; esac
+            gh release create "$TAG" --title "$TAG" --notes-file dist/RELEASE_NOTES.md --verify-tag "${prerelease[@]}" "${assets[@]}"
+          fi
 
   smoke:
     needs: [next, release]
