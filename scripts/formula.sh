@@ -48,7 +48,9 @@ class Coralctl < Formula
   end
 
   def install
-    bin.install Dir["coralctl-*"].first => "coralctl"
+    binary = Dir["coralctl-*"].first
+    chmod 0755, binary
+    bin.install binary => "coralctl"
     generate_completions_from_executable(bin/"coralctl", "completion")
   end
 
