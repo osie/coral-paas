@@ -4,6 +4,27 @@ What changed for operators in each Coral release, newest first. Each section is
 the release notes of the Coral release of the same version, added here when its
 `coralctl` is published.
 
+## [0.10.1] - 2026-11-30
+
+RabbitMQ can be ordered again. From 2026-11-30, 0.10.0 refused every new RabbitMQ order, because its catalogue ended RabbitMQ 4.3's support two months before the vendor does.
+
+### Fixes
+
+- **RabbitMQ 4.3 is offered until 2027-01-31, the end of the vendor's community support.**
+  - 0.10.0 gave RabbitMQ 4.3 an end of life of 2026-11-30, and 4.2 had already ended, so from that day no RabbitMQ version was offered and every new order was refused as past its end of life.
+  - Running RabbitMQ services were not affected and are not changed by the upgrade.
+  - Every other engine's end of life was checked against its vendor's published date, and none changed.
+  - Two tests now guard it. One holds every compiled end of life to the vendor's published date. The other fails a month before any app or Kubernetes blueprint would offer no supported version.
+
+### Upgrading
+
+- `coralctl hub upgrade` from 0.10.0. Nothing else to run: no CRD changes, no new names, and no service is rolled.
+- A hub on 0.9.x crosses to 0.10 first, as the 0.10.0 notes describe.
+
+### Known issues
+
+- RabbitMQ 4.4 is not offered yet. RabbitMQ 4.3 reaches the end of its community support on 2027-01-31, and a later release adds 4.4 before then.
+
 ## [0.10.0] - 2026-11-29
 
 This release gives every published name one meaning, before the API becomes additive-only. An **App** is a catalogue entry, and a **Service** is a running instance of one. A tenant Kubernetes cluster is a Service of the Kubernetes App, so it is created, read and changed under `/v1/services` like every other, and `/v1/clusters` is gone. A request names its `app` and `version` and holds what is asked for in `spec`. There is no order object any more. Names that were metaphors or coined words are replaced by words the reader already knows: a database's `door` is its public endpoint, a balancer is a load balancer, and a held upgrade is waiting.
@@ -182,5 +203,6 @@ The renames every client meets:
   - A connection already open keeps the old limit until it reconnects. Only a new connection gets the new limit.
 - **Run `coralctl hub create -f hub.yaml` once afterwards for the hub's own listeners.** `hub upgrade --chart` does not touch them, so until this runs the hub keeps its 50 seconds. It reconfigures the balancer in front of the hub's own apiserver, so leader-elected controllers may restart. On a hub built before its second balancer existed, hosted control planes publish onto that same balancer, so the manager's raise lands in front of the hub's apiserver too, until `hub create` is re-run.
 
+[0.10.1]: https://github.com/osie/coral-paas/releases/tag/v0.10.1
 [0.10.0]: https://github.com/osie/coral-paas/releases/tag/v0.10.0
 [0.9.18]: https://github.com/osie/coral-paas/releases/tag/v0.9.18
