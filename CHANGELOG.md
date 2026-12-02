@@ -4,6 +4,28 @@ What changed for operators in each Coral release, newest first. Each section is
 the release notes of the Coral release of the same version, added here when its
 `coralctl` is published.
 
+## [0.10.2] - 2026-12-02
+
+A pool's connection limit now reaches only the listeners and load balancers built after it is declared, and an operator can hold Coral's own writes to a pool. Before, a new limit was written to every listener at once, and on 1 GB amphorae that cost OOM kills and dropped sessions.
+
+### Fixes
+
+- **`externalAccess.connectionLimit` never rewrites an existing listener.**
+  - Every listener write reloads the load balancer's HAProxy, and the old process keeps running for as long as any of its sessions lasts: about 120 MB at Octavia's default, about 20 MB at 5000. On a lab with two 1 GB amphorae and 29 listeners, a new limit written to every pool Service at once cost 11 OOM kills and 1331 dropped sessions. Written one Service at a time, with 14 listeners whose connections never end, it brought a 1 GB amphora to 39 MB free and needed a failover.
+  - Each pool load balancer now records the limit Octavia holds for each of its listeners, in `status.externalAccess.pool[].listenerLimits`, and every Service keeps it. A declared limit reaches the listeners built after it and every listener of a load balancer built after it, a rebuilt one included. On a lab, a load balancer rebuilt with 5000 declared had all 15 listeners at 5000 from creation, about 20 MB per HAProxy process.
+  - A listener keeps its limit until it is built again for a reason of its own. Removing the declared limit writes nothing either.
+- **`coral.osie.io/hold-listener-changes` holds Coral's own writes to a pool.** Set on a PlatformCluster, it gives no new public endpoint or tenant cluster a listener until it is removed; the services waiting say so. `PoolLoadBalancersHealthy` names who held it, with the annotation's value, and how many sessions Octavia counts open on each load balancer. Octavia counts only each load balancer's current process, not the sessions older processes still hold.
+- **Coral does not hold the cloud controller's own writes.** A member node that is drained, deleted or replaced makes the cloud controller rewrite every pool of every load balancer at once. On a lab at Octavia's default under connections that never end, one member leaving cost 6 OOM kills on one 1 GB amphora, 9 on the other and 1109 dropped sessions. This release does not change that. Avoid draining, deleting or replacing a member node of a pool at Octavia's default on 1 GB amphorae; a later release carries the cloud controller and moves members itself.
+- `coralctl hub create` and `hub upgrade` warn about each platform cluster whose pool keeps Octavia's default connection limit.
+- `coralctl cluster load-balancer replace` refuses while the platform cluster reads `ExternalAccessReady` False, and says why. Before, it rebuilt the load balancer anyway. The cloud controller then built a new one carrying only its keeper's listener, and nothing moved the other listeners onto it, so every public endpoint on it stayed down until the cause was fixed.
+
+### Upgrading
+
+- `coralctl hub upgrade` from 0.10.0 or 0.10.1.
+- Arriving records each pool load balancer's listener limits from Octavia and writes nothing. No service is rolled. The PlatformCluster CRD gains `connectionLimit`, `connectionLimitRecordedAt` and `listenerLimits` in each pool load balancer's status.
+- Declaring `externalAccess.connectionLimit` after the upgrade writes nothing to existing listeners.
+- To go back to 0.10.1: first remove `externalAccess.connectionLimit` and run `coralctl hub create` (this writes nothing), then `coralctl hub upgrade` with coralctl 0.10.2 and `chart: {version: 0.10.1, allowDowngrade: true}`. coralctl 0.10.1 refuses, because the hub's CRDs are newer. 0.10.1 renders the declared limit on every listener, so with none declared it rewrites only the listeners built at a limit, back to Octavia's default.
+
 ## [0.10.1] - 2026-11-30
 
 RabbitMQ can be ordered again. From 2026-11-30, 0.10.0 refused every new RabbitMQ order, because its catalogue ended RabbitMQ 4.3's support two months before the vendor does.
@@ -203,6 +225,7 @@ The renames every client meets:
   - A connection already open keeps the old limit until it reconnects. Only a new connection gets the new limit.
 - **Run `coralctl hub create -f hub.yaml` once afterwards for the hub's own listeners.** `hub upgrade --chart` does not touch them, so until this runs the hub keeps its 50 seconds. It reconfigures the balancer in front of the hub's own apiserver, so leader-elected controllers may restart. On a hub built before its second balancer existed, hosted control planes publish onto that same balancer, so the manager's raise lands in front of the hub's apiserver too, until `hub create` is re-run.
 
+[0.10.2]: https://github.com/osie/coral-paas/releases/tag/v0.10.2
 [0.10.1]: https://github.com/osie/coral-paas/releases/tag/v0.10.1
 [0.10.0]: https://github.com/osie/coral-paas/releases/tag/v0.10.0
 [0.9.18]: https://github.com/osie/coral-paas/releases/tag/v0.9.18
