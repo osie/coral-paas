@@ -136,8 +136,9 @@ certificates:                       # exactly one issuer object, and that object
 
 identity:
   clusterAuthentication: client-cert  # (default oidc) how tenants authenticate to their clusters,
-                                    #   for a request that names no access mode. The cluster records
-                                    #   it, so changing this later leaves that cluster as built.
+                                    #   for a request that sets no spec.kubernetes.authentication.
+                                    #   The cluster records it, so changing this later leaves that
+                                    #   cluster as built.
   clusterAuthenticationModes: [client-cert, oidc]
                                     #   (optional) the modes a request may name in its
                                     #   `spec.kubernetes.authentication` field; must include
@@ -148,7 +149,7 @@ identity:
                                     #   (optional) every realm issuer OSIE asserts with a request
                                     #   must start with it; the issuer itself is stamped per cluster.
   externalServiceID: svc-eu-east    #   (optional) the id this Coral is registered under in OSIE IAM,
-                                    #   and the scope segment of every urn:servicehub: resource a policy
+                                    #   and the scope segment of every urn:kubernetes: resource a policy
                                     #   names. Empty reaches wildcard-scoped statements alone.
   federationObjects: operator       # (default platform) who writes the identity provider `osie`,
                                     #   the mapping `osie-machine` and the protocol `openid`.

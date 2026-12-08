@@ -4,6 +4,68 @@ What changed for operators in each Coral release, newest first. Each section is
 the release notes of the Coral release of the same version, added here when its
 `coralctl` is published.
 
+## [0.10.3] - 2026-12-08
+
+The nodes every public endpoint enters through now spread across hypervisors, a failed node leaves the load balancer within about 15 seconds, and RabbitMQ 4.4 can be ordered.
+
+### What's new
+
+- **RabbitMQ 4.4 is offered until 2027-07-31, the end of the vendor's community support.**
+  - A new RabbitMQ service may name 4.4, which runs 4.4.1. An App that names no default version now offers 4.4 by default, and an App that lists its allowed versions offers 4.4 once it is added to that list.
+  - RabbitMQ 4.3 is still offered until 2027-01-31, and the catalogue shows its end of life.
+  - A 4.3 service upgrades to 4.4 in place. The brokers are replaced one at a time on their own volumes, and the move is one-way. It is checked as 4.2 to 4.3 is: every broker ready and every stable feature flag enabled first.
+  - A service moves along RabbitMQ's own rolling upgrade paths. A 4.2 service upgrades to 4.3 or straight to 4.4, in place and checked the same way. A step RabbitMQ does not list, such as 4.1 to 4.3, is refused as before.
+  - Running RabbitMQ services are not changed. The RabbitMQ cluster operator stays at 2.23.0 and the 4.2 and 4.3 images are unchanged, so no broker restarts.
+- **Health monitors on every public endpoint's listeners.**
+  - Every listener on a platform cluster's pool load balancers now carries a TCP health monitor (delay 5 s, timeout 3 s, two retries). A node that stops answering leaves every pool within about 15 seconds, instead of taking a share of new connections until node repair replaces it. Measured on a lab: when a member node was stopped hard, with no drain, 4 new connections failed in the 17 seconds before the monitors took it out. It rejoined every pool 2 minutes after it was started, with no connection failing.
+  - The platform clusters run a carried build of the OpenStack cloud controller (`ghcr.io/osie/openstack-cloud-controller-manager`, one per Kubernetes minor). It fixes how the upstream controller names a monitor on a shared load balancer: upstream renamed every monitor on each node change and each leader change, and every rename reconfigured the load balancer.
+  - `coral.osie.io/hold-listener-changes` on the PlatformCluster, which since 0.10.2 holds new public endpoints, now also holds the monitor roll and every member move where they are, and the condition names the hold. A connection limit still reaches only the listeners and load balancers built after it is declared, as in 0.10.2.
+  - A running region gets the monitors one listener at a time, at most one every 10 minutes per load balancer, and only once the carried cloud controller runs on every node of the platform cluster. The pool load balancers' `healthMonitorsThrough` and the `PoolLoadBalancersHealthy` condition show how far the roll has come.
+  - A load balancer whose listener has no ready pod behind it, a service still starting or a suspended one, reads operating status DEGRADED or ERROR. That is not a fault, and nothing alerts on it.
+- **The load balancer members spread across hypervisors.**
+  - Every public endpoint of a platform cluster enters through three of its nodes, the load balancer members. They are now chosen on separate hypervisors, then separate zones.
+  - Members that share a hypervisor are moved, one step at a time and without replacing any machine. Coral adds a member on another hypervisor, then releases one from the crowded host. Each step waits until every pool lists the members and the pool load balancers have taken no change for 15 minutes. Three members on one host take four steps, about an hour. There are never fewer than three members.
+  - The `BalancerMembersSpread` condition says where the members are and what the next step waits on. `CoralBalancerMembersOnOneHypervisor` fires when they still share a host after two hours: Coral is waiting on something it names, or no Ready node on another hypervisor can serve.
+  - Every pool Service now names its members in `coral.osie.io/balancer-members`, because the cloud controller re-reads a load balancer's nodes only when its Service changes, never on a node label. This is the first release that registers a new member in the pools at once.
+
+- **A cluster's control plane decides IAM verb statements itself, and enforces Deny.** On a cluster people sign in to through the authorization server, the apiserver asks a small authorizer beside it before RBAC. A statement's `kubernetes:<Verb>` actions are decided there, so a revoked grant stops working within about a minute without a binding to remove; a `Deny` refuses what it names whatever RBAC holds, the tenant's own RoleBindings included, and `PUT /v1/projects/{project}/access` now takes `Effect: Deny`. Only `kubernetes:Bind` still renders RBAC. A refused person reads why at the end of kubectl's Forbidden: `policy "<name>" denies this on cluster "<name>"`, `no policy grants you access to cluster "<name>"; ask an organization admin`, or `none of your policies on cluster "<name>" allows this`. A running control plane keeps the authorizer build it started with until its Kubernetes version or the authorizer protocol changes, so a later Coral upgrade restarts no apiserver unless the authorizer itself changes.
+- **A service whose engine operator stops working says so.** An engine operator can stop reconciling while its pod stays Ready and logs nothing. Before, a new service waiting on it read only "no member is answering yet". Now, when the service's own engine resource has carried no status for 10 minutes after it was created, the service reads `OperatorNotReconciling` and names the resource, and `CoralEngineOperatorNotReconciling` fires. Coral restarts nothing; the alert gives the command that takes a goroutine dump, which also restarts the operator.
+
+### Fixes
+
+- **A hub upgrade no longer reads serving services as Degraded.** The new manager read the catalogue the previous release had projected before its own projection replaced it, and for about 15 seconds services read Degraded/BlueprintInvalid. Each projection now names the release that wrote it. For 10 minutes after it starts, a manager treats another release's projection as "not projected yet", and the API answers 503 with Retry-After during that moment. On the first upgrade to 0.10.3 every service's profile is applied once more, and a service reads Updating for a few seconds; nothing restarts.
+- The API contract names `ServiceNode.ready` once, so a strict YAML parser reads it. The PlatformCluster `ROLE` printer column is gone; it read a field no release serves.
+- A version is offered through its end-of-life date, which is its last supported day, and refused from the day after. Before, it was refused from the date itself, a day early. End of maintenance moves the same way.
+- A Valkey service created with one member and no `shards` is a single node, the catalogue's default shape. Before, it was refused, because the shard count defaulted to 3. A create that names its shards, or more members, is unchanged.
+- The Valkey catalogue says a single node runs in cluster mode, as it always has: a command touching keys in different hash slots is refused with CROSSSLOT, and there is only database 0. It said a single node had neither rule.
+- `coralctl hub rebuild` says what it replaces, `hub catalog`'s help ends its sentence, and `hub create` and `hub backup` say "secrets key".
+- The load balancer replacement in `coralctl` tells the operator to run `hub create`. It named `hub apply`, which does not exist.
+- Alert texts name the status fields this release serves.
+- The contract says which names an endpoint carries: `client` for an engine with one protocol, each protocol's own name for an engine with two (such as `amqp` and `management`), and `api` for a cluster's API server. The catalogue's `platform.version` is described as what it is, the baseline the platform runs on (such as `v1`), not the release.
+
+### Response changes
+
+- Two services exchanging published endpoints is called a swap. `POST /v1/services/{id}/swap-endpoints` with `{"with": "<the other service's id>"}` replaces `/takeover` and its `source`; the operation verb is `swapEndpoints`. A service's status carries `canSwapEndpoints` and `swapEndpointsBlockedMessage`, and the record of a swap is `endpointSwap` with `with`, `withName`, `at` and `requested`, true on the service the swap was asked on. `/takeover` answers as a removed route naming the new one.
+
+- IAM resources on a cluster are named `urn:kubernetes:<scope>:<org>:cluster/<id>[/namespace/<ns>][/<rest>]`. A `PUT /v1/projects/{project}/access` that names `urn:servicehub:` is refused with the name it expects. The actions are unchanged, `kubernetes:Bind` and `kubernetes:<Verb>`, and so is the shape after the service segment.
+
+- The private-endpoint reasons' sentences say "service" instead of "database", and `PrivateEndpointAwaitingMember` also names the network interface it waits for. The reason codes are unchanged.
+- A new Valkey service created with one member and no `shards` stores `parameters.shards: "1"`.
+
+### Upgrading
+
+- `coralctl hub upgrade` from 0.10.1 or 0.10.2, with the release's chart.
+- What changes on a running region, in order:
+  - each platform cluster's cloud controller is replaced by the carried build, one node at a time;
+  - every pool Service gains `coral.osie.io/balancer-members`. The cloud controller reads each one and writes nothing while the members are unchanged;
+  - the health monitors arrive one listener at a time, at most one every 10 minutes per load balancer;
+  - members that share a hypervisor move, one step every 15 minutes or more;
+  - services read Updating for a few seconds while their profiles are applied once more;
+  - each tenant cluster people sign in to through the authorization server restarts its control plane once, to start the authorizer beside its apiserver;
+  - a service whose endpoints were taken over before this release keeps answering where it does, and its record of that takeover is dropped: `spec.endpointTakeover` is gone, and `endpointSwap` is written only by a swap from this release on.
+  - each monitor write reloads its load balancer; on a pool at Octavia's default limit under connections that never end, each reload leaves a process of about 120 MB. Hold the pool (`coral.osie.io/hold-listener-changes`) before the upgrade on such a region and release it only with the amphorae's memory watched.
+- No service's pods restart.
+
 ## [0.10.2] - 2026-12-02
 
 A pool's connection limit now reaches only the listeners and load balancers built after it is declared, and an operator can hold Coral's own writes to a pool. Before, a new limit was written to every listener at once, and on 1 GB amphorae that cost OOM kills and dropped sessions.
@@ -225,6 +287,7 @@ The renames every client meets:
   - A connection already open keeps the old limit until it reconnects. Only a new connection gets the new limit.
 - **Run `coralctl hub create -f hub.yaml` once afterwards for the hub's own listeners.** `hub upgrade --chart` does not touch them, so until this runs the hub keeps its 50 seconds. It reconfigures the balancer in front of the hub's own apiserver, so leader-elected controllers may restart. On a hub built before its second balancer existed, hosted control planes publish onto that same balancer, so the manager's raise lands in front of the hub's apiserver too, until `hub create` is re-run.
 
+[0.10.3]: https://github.com/osie/coral-paas/releases/tag/v0.10.3
 [0.10.2]: https://github.com/osie/coral-paas/releases/tag/v0.10.2
 [0.10.1]: https://github.com/osie/coral-paas/releases/tag/v0.10.1
 [0.10.0]: https://github.com/osie/coral-paas/releases/tag/v0.10.0
