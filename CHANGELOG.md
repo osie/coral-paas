@@ -4,6 +4,37 @@ What changed for operators in each Coral release, newest first. Each section is
 the release notes of the Coral release of the same version, added here when its
 `coralctl` is published.
 
+## [0.10.4] - 2026-12-10
+
+A cluster people sign in to keeps refusing what IAM refuses even while its authorizer is not answering.
+
+### What's new
+
+- **The authorizer is part of a structured authorizer chain.** On a cluster people sign in to through the authorization server, the apiserver reads `--authorization-config`: Node, the IAM authorizer, then RBAC.
+  - Only people the authorization server signed in are sent to the authorizer. ServiceAccounts, `system:` users and the platform's own controllers go straight to Node and RBAC, without the authorizer being asked.
+  - When the authorizer does not answer within 2 seconds, that person's request is refused, whatever RBAC grants them, with an error naming the authorizer (HTTP 500). A `Deny` is never skipped and ServiceAccounts are not affected. Before, RBAC decided alone while the authorizer was down, so a `Deny` was not enforced.
+  - The control plane of such a cluster runs `ghcr.io/osie/k0s`, upstream k0s with one change: it leaves out its `--authorization-mode` default when an authorization configuration is given, which kube-apiserver requires. The Kubernetes, etcd, containerd and konnectivity binaries it embeds are upstream's. The change is proposed to k0s, and the carried build goes away once a k0s release includes it.
+  - A cluster that does not use the authorization server keeps upstream's k0s image.
+
+### Fixes
+
+- **Sveltos no longer applies a MariaDB service's backup objects again after each scheduled backup.** The hub, and every platform cluster that hosts tenant control planes, run Sveltos 1.18.0, which honours a drift exclusion on an annotation. The position each backup reached, which the MariaDB operator writes on the backup object, is left out of drift detection.
+- **An upgrade applies a service's profile again only when the catalogue content it reads changes.** Since 0.10.3 each release names itself on the catalogue it publishes, and Sveltos counted that as a change to every profile that reads the catalogue, so every service read `Updating` until its profile was applied again, on every upgrade. Profiles now read only the catalogue's content.
+
+### Upgrading
+
+- `coralctl hub upgrade` from 0.10.1, 0.10.2 or 0.10.3, with the release's chart.
+- What changes on a running region:
+  - each tenant cluster people sign in to through the authorization server restarts its control plane once, onto `ghcr.io/osie/k0s` and the authorizer chain;
+  - the hub's Sveltos moves from 1.17.0 to 1.18.0. Its nine controller Deployments roll once, and so do the drift-detection-manager and sveltos-agent it runs for each cluster. No Sveltos CRD changes, and one Role in `projectsveltos` also grants `configmaps`;
+  - each platform cluster that hosts tenant control planes moves its own Sveltos to 1.18.0 the same way. Nothing is installed in tenant clusters;
+  - every service's profile is applied once more, with the same content, because what Sveltos compares to decide a change moves from the whole catalogue to its content. Services read `Updating` until their profile lands, a few minutes on a platform cluster that is also rolling Sveltos (2 to 4 minutes measured with 15 services on one), and nothing restarts. The profiles that install the platform's add-ons and the engines' operators are applied once more the same way. From this release on, an upgrade applies a service's profile again only when the catalogue content it reads changes;
+  - each MariaDB service with scheduled backups also has its backups profile applied once more, carrying the exclusion. A profile Sveltos only applies again with the content it last delivered, such as while its drift managers restart onto 1.18.0, keeps the service `Ready`;
+  - from 0.10.1 or 0.10.2, the changes 0.10.3 lists. One more: the carried cloud controller may rewrite an existing health monitor on a pool load balancer once, a rename, which reloads that load balancer. `coral.osie.io/hold-listener-changes` does not hold the cloud controller's own writes;
+  - from 0.10.1 or 0.10.2, an access policy stored before 0.10.3 that names `urn:servicehub:` stops reaching its clusters (`AccessPolicyDelivered` False, `AccessGrantRefused`) until it is pushed again naming `urn:kubernetes:`.
+- `ghcr.io/osie/k0s` must be pullable by the platform clusters, as every other image the hub runs; a registry mirror needs it beside upstream's k0s, and Sveltos 1.18.0's images (`docker.io/projectsveltos/*:v1.18.0`, with the drift-detection-manager and sveltos-agent pinned by digest) before the upgrade.
+- No service's pods restart.
+
 ## [0.10.3] - 2026-12-08
 
 The nodes every public endpoint enters through now spread across hypervisors, a failed node leaves the load balancer within about 15 seconds, and RabbitMQ 4.4 can be ordered.
@@ -287,6 +318,7 @@ The renames every client meets:
   - A connection already open keeps the old limit until it reconnects. Only a new connection gets the new limit.
 - **Run `coralctl hub create -f hub.yaml` once afterwards for the hub's own listeners.** `hub upgrade --chart` does not touch them, so until this runs the hub keeps its 50 seconds. It reconfigures the balancer in front of the hub's own apiserver, so leader-elected controllers may restart. On a hub built before its second balancer existed, hosted control planes publish onto that same balancer, so the manager's raise lands in front of the hub's apiserver too, until `hub create` is re-run.
 
+[0.10.4]: https://github.com/osie/coral-paas/releases/tag/v0.10.4
 [0.10.3]: https://github.com/osie/coral-paas/releases/tag/v0.10.3
 [0.10.2]: https://github.com/osie/coral-paas/releases/tag/v0.10.2
 [0.10.1]: https://github.com/osie/coral-paas/releases/tag/v0.10.1

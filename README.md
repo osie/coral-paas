@@ -130,8 +130,8 @@ curl -sSfL https://github.com/osie/coral-paas/releases/latest/download/install.s
 It picks the file for the machine, checks it against the release's
 `SHA256SUMS`, checks `SHA256SUMS` against its signature when `cosign` is
 installed, and installs `coralctl` into `/usr/local/bin`. Pass
-`--version v0.10.3` for a given release or `--dir <path>` for another
-directory: `curl … | sh -s -- --version v0.10.3`. A region without access to
+`--version v0.10.4` for a given release or `--dir <path>` for another
+directory: `curl … | sh -s -- --version v0.10.4`. A region without access to
 GitHub can mirror one release's files and point `CORALCTL_DOWNLOAD_URL` at them.
 
 </details>
@@ -153,7 +153,7 @@ with it.
 <summary><strong>Debian and Ubuntu</strong></summary>
 
 ```sh
-V=0.10.3; ARCH=$(dpkg --print-architecture)
+V=0.10.4; ARCH=$(dpkg --print-architecture)
 curl -sSfLO "https://github.com/osie/coral-paas/releases/download/v$V/coralctl_${V}_${ARCH}.deb"
 sudo apt-get install "./coralctl_${V}_${ARCH}.deb"
 ```
@@ -164,7 +164,7 @@ sudo apt-get install "./coralctl_${V}_${ARCH}.deb"
 <summary><strong>RHEL, Rocky Linux, AlmaLinux and Fedora</strong></summary>
 
 ```sh
-V=0.10.3; ARCH=$(uname -m)
+V=0.10.4; ARCH=$(uname -m)
 sudo dnf install "https://github.com/osie/coral-paas/releases/download/v$V/coralctl-$V-1.$ARCH.rpm"
 ```
 
@@ -174,7 +174,7 @@ sudo dnf install "https://github.com/osie/coral-paas/releases/download/v$V/coral
 <summary><strong>By hand</strong></summary>
 
 ```sh
-V=v0.10.3; FILE=coralctl-linux-amd64          # or -linux-arm64, -darwin-amd64, -darwin-arm64
+V=v0.10.4; FILE=coralctl-linux-amd64          # or -linux-arm64, -darwin-amd64, -darwin-arm64
 curl -sSfLO "https://github.com/osie/coral-paas/releases/download/$V/$FILE"
 curl -sSfL  "https://github.com/osie/coral-paas/releases/download/$V/SHA256SUMS" | grep " $FILE\$" | sha256sum -c -
 sudo install -m 0755 "$FILE" /usr/local/bin/coralctl
@@ -200,7 +200,7 @@ signature made by this repository's release workflow at the release's tag. With
 [cosign](https://github.com/sigstore/cosign) 2.4 or newer:
 
 ```sh
-V=v0.10.3
+V=v0.10.4
 cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
   --certificate-identity "https://github.com/osie/coral-paas/.github/workflows/release.yml@refs/tags/$V" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
@@ -219,7 +219,7 @@ documents every field, with the value each one defaults to:
 
 ```sh
 mkdir -p hubs/region-one && cd hubs/region-one
-curl -sSfLo hub.yaml https://raw.githubusercontent.com/osie/coral-paas/v0.10.3/examples/hub.yaml
+curl -sSfLo hub.yaml https://raw.githubusercontent.com/osie/coral-paas/v0.10.4/examples/hub.yaml
 $EDITOR hub.yaml                 # the cloud, the region, the network, the machines
 coralctl use hub.yaml            # the commands below then need no -f
 coralctl hub create              # builds the network, machines, Kubernetes and the platform
@@ -249,7 +249,7 @@ refuses to apply its schemas over a newer release's, and names the version to
 use. To upgrade a hub, install the new `coralctl` first, then:
 
 ```sh
-coralctl hub upgrade --chart 0.10.3
+coralctl hub upgrade --chart 0.10.4
 ```
 
 The [changelog](CHANGELOG.md) says what each release changes, and what an
